@@ -1,7 +1,5 @@
 using CustomerSupportPlateform.Application.Extensions;
-using CustomerSupportPlateform.Domain.Entities;
 using CustomerSupportPlateform.Infrastructure.Extensions;
-using DocumentFormat.OpenXml.Spreadsheet;
 
 namespace CustomerSupportPlateform.API.Extensions;
 

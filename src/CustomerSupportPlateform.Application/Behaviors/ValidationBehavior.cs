@@ -1,32 +1,29 @@
-
 using ConduitR.Abstractions;
 using FluentValidation;
 using FluentValidation.Results;
 
 namespace CustomerSupportPlateform.Application.Behaviors;
 
-
-
-public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TRequest>> validators) : IPipelineBehavior<TRequest, TResponse>
-    where TRequest :notnull, IRequest<TResponse> 
+public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TRequest>> validators)
+    : IPipelineBehavior<TRequest, TResponse>
+    where TRequest : notnull, IRequest<TResponse>
 {
-    private readonly IEnumerable<IValidator<TRequest>> _validators = validators;
+    private readonly IReadOnlyList<IValidator<TRequest>> _validators = validators.ToList();
 
-    public async ValueTask<TResponse> Handle(TRequest request, 
+    public async ValueTask<TResponse> Handle(TRequest request,
         CancellationToken cancellationToken,
         RequestHandlerDelegate<TResponse> next)
     {
-        if (_validators.Any())
+        if (_validators.Count == 0)
             return await next();
 
         var context = new ValidationContext<TRequest>(request);
-        IEnumerable<ValidationResult> validationResults = _validators.Select(x => x.Validate(context));
-        var validationResultWithFailures = validationResults.SelectMany(x => x.Errors).Where(f=>f!=null);
+        var results = await Task.WhenAll(_validators.Select(v => v.ValidateAsync(context, cancellationToken)));
+        var failures = results.SelectMany(r => r.Errors).Where(f => f is not null).ToList();
 
-        if (validationResultWithFailures.Any())
-            throw new ValidationException(validationResultWithFailures);
-        
-        return await next();    
+        if (failures.Count > 0)
+            throw new ValidationException(failures);
 
+        return await next();
     }
 }

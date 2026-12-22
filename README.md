@@ -272,7 +272,8 @@ As a result, the upload endpoint remains responsive even when embedding generati
 
 ```text
 ├── .github/                        # CI workflows
-├── infrastructure/                 # Docker Compose and infrastructure configuration
+├── admin-panel/                    # React-based admin interface
+├── docker-compose.yml              # Local development stack
 ├── samples/                        # Standalone embeddable chat widget and demo page
 │   ├── chatbot-widget.js
 │   ├── content.js
@@ -300,7 +301,7 @@ The backend owns the main application workflow, including:
 * Chat completion.
 * API endpoints.
 
-The backend is exposed through Carter minimal API endpoints and application workflows are orchestrated through MediatR.
+The backend is exposed through Carter minimal API endpoints and application workflows are orchestrated through ConduitR (CQRS-style request/handler dispatch).
 
 ### `samples`
 
@@ -318,10 +319,6 @@ samples/index.html
 
 for a local demonstration.
 
-### `infrastructure`
-
-The `infrastructure` directory contains the local infrastructure configuration, including Docker Compose configuration for the services required by the application.
-
 ## Getting started
 
 ### Prerequisites
@@ -330,60 +327,77 @@ Install:
 
 * .NET 9 SDK
 * Docker Desktop
-* Ollama
-* PostgreSQL with the `pgvector` extension
 
-For GPU acceleration, configure Docker/Ollama according to your local hardware.
+Docker Compose provides Ollama and PostgreSQL with the `pgvector` extension. For GPU acceleration,
+configure Docker/Ollama according to your local hardware.
 
-### 1. Pull the required Ollama models
+### 1. Configure Compose secrets
 
-```bash
-ollama pull qwen3:1.7b
-ollama pull nomic-embed-text
+Create a `.env` file in the repository root (it is git-ignored):
+
+```dotenv
+JWT_SIGNING_KEY=<random string of at least 32 characters>
+ADMIN_SEED_EMAIL=admin@example.com
+ADMIN_SEED_PASSWORD=<strong password of at least 8 characters>
 ```
 
-The chat model can be changed according to the available hardware.
-
-For CPU-bound environments, a smaller model is recommended. Systems with suitable GPU acceleration can use a larger model.
-
-### 2. Start infrastructure
+### 2. Start the stack
 
 ```bash
-docker compose up -d
+docker compose up --build -d
+docker compose exec ollama ollama pull qwen3:1.7b
+docker compose exec ollama ollama pull nomic-embed-text
 ```
 
-This starts the local infrastructure required by the application.
+Compose starts PostgreSQL, Ollama, the API, and the admin panel. The API waits for PostgreSQL, applies
+all pending EF Core migrations, then creates the `Admin` and `User` roles and the configured admin
+account. The admin panel is available at `http://localhost:3000`; the API listens on
+`http://localhost:5077`.
 
-If you are running Ollama without an NVIDIA GPU, remove the GPU reservation configuration from the Docker Compose file if required by your environment.
+### 3. Configure secrets for local API runs
 
-### 3. Apply database migrations
-
-From the project directory:
+The API refuses to start without a JWT signing key:
 
 ```bash
-cd src
-dotnet ef database update
+cd src/CustomerSupportPlateform.API
+dotnet user-secrets set "Jwt:SigningKey" "<a random string of at least 32 characters>"
+dotnet user-secrets set "Chat:ApiKey" "<shared key for the public widget>"
+dotnet user-secrets set "ConnectionStrings:DefaultConnection" "Host=localhost;Database=customer_support;Username=postgres;Password=postgres"
+dotnet user-secrets set "AdminSeed:Email" "admin@example.com"
+dotnet user-secrets set "AdminSeed:Password" "<strong password of at least 8 characters>"
+dotnet user-secrets set "AdminSeed:FirstName" "Administrator"
+dotnet user-secrets set "AdminSeed:LastName" "Admin"
 ```
 
-### 4. Run the API
+### 4. Run the API locally
 
 ```bash
-dotnet run --project src
+dotnet run --project src/CustomerSupportPlateform.API
 ```
 
-The API will start using the configured ASP.NET Core environment and port.
+The API applies pending migrations and seeds the configured admin account and roles on startup.
 
 ### 5. Open the API documentation
 
-Once the API is running, open the generated Swagger/OpenAPI interface from the configured application URL.
+Once the API is running, open the Swagger/OpenAPI interface at `/swagger` (development only) and use the
+**Authorize** button with the `accessToken` returned by `/api/auth/login`.
 
-The current API exposes four main application endpoints:
+The main endpoints are:
 
 ```text
+POST /api/auth/register
+POST /api/auth/login
+POST /api/auth/refresh
+POST /api/auth/logout
+GET  /api/account/me
 POST /api/knowledges
+GET  /api/knowledges
 GET  /api/knowledges/{id}
+DELETE /api/knowledges/{id}
 POST /api/sessions
+GET  /api/sessions/{id}/messages
 POST /api/chat
+GET  /health
 ```
 
 ### 6. Try the widget
@@ -394,16 +408,18 @@ Open:
 samples/index.html
 ```
 
-and configure its API URL to point to the running backend.
+and configure its API URL to point to the running backend. When `Chat:ApiKey` is configured, the widget
+must send the same key in the `X-API-KEY` header.
 
 ### 7. Upload a document
 
-The current implementation requires document upload through the API.
+Document upload requires an account with the `Admin` role.
 
 The endpoint is:
 
 ```http
 POST /api/knowledges
+Authorization: Bearer <accessToken>
 ```
 
 The API accepts the document and schedules the ingestion workflow for background processing.
@@ -435,11 +451,46 @@ Example:
     "ChatModel": "qwen3:1.7b",
     "EmbeddingModel": "nomic-embed-text:latest"
   },
+  "Ai": {
+    "Provider": "Ollama"
+  },
+  "Rag": {
+    "TopK": 4,
+    "MaxDistance": 0.35,
+    "MaxHistoryMessages": 20,
+    "NoAnswerMessage": "I don't have information about that in the knowledge base."
+  },
+  "Jwt": {
+    "Issuer": "CustomerSupportPlateform",
+    "Audience": "CustomerSupportPlateform.Clients",
+    "AccessTokenMinutes": 15,
+    "RefreshTokenDays": 14,
+    "SigningKey": "<at least 32 characters, from user-secrets or an environment variable>"
+  },
+  "Chat": {
+    "ApiKey": "<shared key for the public widget; empty disables the check in development>"
+  },
+  "Cors": {
+    "AllowedOrigins": ["https://your-site.example"]
+  },
+  "RateLimiting": {
+    "ChatPermitsPerMinute": 20
+  },
+  "Outbox": {
+    "BatchSize": 20,
+    "PollingInterval": "00:00:10",
+    "MaxAttempts": 5,
+    "BaseBackoff": "00:00:30"
+  },
   "ConnectionStrings": {
     "DefaultConnection": "Host=localhost;Database=customer_support;Username=postgres;Password=..."
   }
 }
 ```
+
+`Ai:Provider` selects the chat and embedding implementation (`Ollama` or `OpenAI`); exactly one
+implementation is registered per provider. `Jwt:SigningKey` is validated at startup and must be at
+least 32 characters — keep it out of source control with `dotnet user-secrets set "Jwt:SigningKey" "..."`.
 
 The exact model can be changed according to the hardware available for the deployment.
 
@@ -467,12 +518,26 @@ Examples of values that should be kept outside source control include:
 
 The current backend exposes four main application endpoints.
 
-| Method | Route                  | Authentication     | Purpose                                                        |
-| ------ | ---------------------- | ------------------ | -------------------------------------------------------------- |
-| `POST` | `/api/knowledges`      | Authenticated user | Upload and asynchronously ingest a knowledge document          |
-| `GET`  | `/api/knowledges/{id}` | Authenticated user | Retrieve a specific knowledge document and its indexing status |
-| `POST` | `/api/sessions`        | public endpoint | Create a chat session                                          |
-| `POST` | `/api/chat`            | Public             | Submit a question and receive a generated answer               |
+| Method | Route                          | Authentication                     | Purpose                                                        |
+| ------ | ------------------------------ | ---------------------------------- | -------------------------------------------------------------- |
+| `POST` | `/api/auth/register`           | Public                             | Create an account and receive an access/refresh token pair     |
+| `POST` | `/api/auth/login`              | Public                             | Exchange credentials for an access/refresh token pair          |
+| `POST` | `/api/auth/refresh`            | Public                             | Rotate a refresh token and receive a new token pair            |
+| `POST` | `/api/auth/logout`             | Authenticated user                 | Revoke a refresh token                                         |
+| `GET`  | `/api/account/me`              | Authenticated user                 | Current user profile and roles                                 |
+| `POST` | `/api/knowledges`              | Admin role (JWT)                   | Upload and asynchronously ingest a knowledge document          |
+| `GET`  | `/api/knowledges`              | Admin role (JWT)                   | List knowledge documents (paginated, filterable)               |
+| `GET`  | `/api/knowledges/{id}`         | Admin role (JWT)                   | Retrieve a specific knowledge document and its indexing status |
+| `DELETE` | `/api/knowledges/{id}`       | Admin role (JWT)                   | Delete a knowledge document and its chunks                     |
+| `POST` | `/api/sessions`                | Public                             | Create a chat session (server generates the id)                |
+| `GET`  | `/api/sessions/{id}/messages`  | Owner (JWT or client id)           | Conversation history                                           |
+| `POST` | `/api/chat`                    | `X-API-KEY` header or JWT          | Submit a question and receive a generated answer               |
+| `GET`  | `/health`                      | Public                             | Database and Ollama health                                     |
+
+Authentication uses JWT bearer tokens. `/api/auth/login` and `/api/auth/refresh` return an `accessToken`
+(short-lived) and a `refreshToken` (rotated on every refresh, stored hashed). Send the access token as
+`Authorization: Bearer <token>`. The public chat widget instead sends the shared `X-API-KEY` header
+(configured with `Chat:ApiKey`). `/api/chat` is rate limited per IP (`RateLimiting:ChatPermitsPerMinute`).
 
 ### `POST /api/knowledges`
 
@@ -626,47 +691,27 @@ Several security, administration, and production-readiness features are intentio
 
 ### Authentication and authorization
 
-* **Self-registration is enabled.** Users can create their own accounts without an administrator invitation.
-* **No role-based access control is implemented.** The system currently does not distinguish between administrators and regular users.
-* **All authenticated users can upload documents.** There is currently no authorization rule restricting document ingestion to administrators or designated knowledge-base managers.
+* **Self-registration is enabled.** Users can create their own accounts through `/api/auth/register`.
+* **Role-based access control is implemented.** Document upload, listing, retrieval and deletion require the `Admin` role; other accounts are `User`. The roles are seeded on startup.
 * **No role assignment workflow exists.** Users cannot currently be assigned roles through an administration interface.
-* **No user-management interface exists.** Account activation, deactivation, role management, and other administrative operations are not currently exposed through a dedicated UI.
+* **No user-management interface exists.** Account activation, deactivation and role management are not currently exposed through a dedicated UI.
 
 ### Document management
 
-* **No document listing endpoint exists.** The API currently exposes individual document retrieval but does not provide `GET /api/knowledges` for listing all uploaded documents.
-* **No document administration interface exists.** Documents cannot currently be managed through a dedicated administrator dashboard.
-* **No document ownership model is implemented.** Uploaded documents become part of the shared knowledge base rather than being associated with individual users.
 * **Local storage is currently used.** Uploaded files are stored under the API's local data directory in the development implementation.
 * **Production object storage is not yet implemented.** A storage abstraction exists so that Railway Bucket storage can be introduced as a production adapter.
+* **No document ownership model is implemented.** Uploaded documents become part of the shared knowledge base rather than being associated with individual users.
 
 ### Chat API security
 
-* **The `/api/chat` endpoint is publicly accessible.** Authentication is not required because the endpoint is intended to support anonymous visitors through the embeddable widget.
-* **No API-key mechanism is implemented for the chat endpoint.**
-* **No rate limiting is implemented.** A public endpoint can potentially receive an unrestricted number of requests.
-* **No quota or usage management is implemented.** The system does not currently enforce per-user, per-client, or per-IP inference limits.
+* **The `/api/chat` endpoint is public by design** so that anonymous visitors can use the widget; it is protected by an optional `X-API-KEY` header (`Chat:ApiKey`) and by rate limiting per IP.
+* **No quota or usage management is implemented.** The system does not currently enforce per-user or per-client inference limits.
 * **No client registration mechanism exists for embedded widgets.** The API currently does not distinguish between different websites consuming the chat endpoint.
 
 ### CORS
 
-The current CORS policy is intentionally permissive:
-
-```csharp
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("ChatWidget", policy =>
-    {
-        policy.AllowAnyOrigin()
-            .WithMethods("POST")
-            .WithHeaders("Content-Type");
-    });
-});
-```
-
-This allows the widget to communicate with the API from different websites during development and testing.
-
-For a production deployment, the policy should be restricted to explicitly trusted origins.
+CORS is configuration-driven: `Cors:AllowedOrigins` restricts the `ChatWidget` policy to trusted origins.
+When the list is empty the policy falls back to `AllowAnyOrigin` (development only).
 
 ### Administration
 
@@ -695,20 +740,20 @@ These limitations describe the current internship implementation and should not 
 
 ### Security and access control
 
-* [ ] Introduce administrator and regular-user roles.
-* [ ] Implement role-based authorization.
-* [ ] Restrict document upload to authorized users.
+* [x] Introduce administrator and regular-user roles.
+* [x] Implement role-based authorization.
+* [x] Restrict document upload to authorized users.
 * [ ] Add administrator-controlled user registration/invitation.
 * [ ] Add user activation/deactivation.
-* [ ] Add API-key or client authentication for production widget deployments.
-* [ ] Add rate limiting to `/api/chat`.
+* [x] Add API-key or client authentication for production widget deployments.
+* [x] Add rate limiting to `/api/chat`.
 * [ ] Add usage/quota management.
-* [ ] Restrict CORS to trusted production origins.
+* [x] Restrict CORS to trusted production origins.
 
 ### Document management
 
-* [ ] Add `GET /api/knowledges` for document listing.
-* [ ] Add document deletion.
+* [x] Add `GET /api/knowledges` for document listing.
+* [x] Add document deletion.
 * [ ] Add document update/re-ingestion.
 * [ ] Add document management through an administration interface.
 * [ ] Implement Railway Bucket storage.
@@ -726,7 +771,7 @@ These limitations describe the current internship implementation and should not 
 ### Chat and RAG
 
 * [ ] Implement streaming chat responses through SSE.
-* [ ] Improve language detection.
+* [x] Improve language detection.
 * [ ] Add conversation transcript persistence.
 * [ ] Add retrieval evaluation.
 * [ ] Add answer-quality evaluation.

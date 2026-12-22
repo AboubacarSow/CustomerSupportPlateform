@@ -8,12 +8,13 @@ public class DocumentChunkConfiguration : IEntityTypeConfiguration<DocumentChunk
     {
         builder.HasKey(c => c.Id);
 
+        // Stored as text, same as KnowledgeDocument.Language, so re-ordering the enum
+        // can never silently re-label existing chunks.
+        builder.Property(c => c.Language)
+            .HasConversion<string>()
+            .HasMaxLength(32);
 
-        builder.Property(c=>c.Language)
-            .HasConversion<int>();
-
-        builder.HasIndex(c=>c.Language);
-
+        builder.HasIndex(c => c.Language);
 
         builder.HasOne(c => c.Document)
             .WithMany()
@@ -23,4 +24,3 @@ public class DocumentChunkConfiguration : IEntityTypeConfiguration<DocumentChunk
             .HasColumnType("vector(768)");
     }
 }
-

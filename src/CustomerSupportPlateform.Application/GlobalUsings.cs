@@ -10,6 +10,6 @@ global using Microsoft.AspNetCore.Routing;
 global using System.Net;
 global using CustomerSupportPlateform.Domain.Constants;
 global using CustomerSupportPlateform.Domain.Events;
-
-
-
+global using Microsoft.Extensions.DependencyInjection;
+global using Microsoft.Extensions.Logging;
+global using Microsoft.Extensions.Configuration;

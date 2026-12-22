@@ -1,6 +1,72 @@
-@CustomerSupportPlateform.API_HostAddress = http://localhost:5077
+@host = http://localhost:5077
 
-GET {{CustomerSupportPlateform.API_HostAddress}}/weatherforecast/
+### Health
+GET {{host}}/health
 Accept: application/json
 
-###
+### Register (first admin: register, then assign the Admin role in the database or via a seed script)
+POST {{host}}/api/auth/register
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "changeme123",
+  "firstName": "Admin",
+  "lastName": "User"
+}
+
+### Login
+POST {{host}}/api/auth/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "changeme123"
+}
+
+### Current account
+GET {{host}}/api/account/me
+Authorization: Bearer {{accessToken}}
+
+### Create a chat session (anonymous widget)
+POST {{host}}/api/sessions
+Content-Type: application/json
+
+{
+  "clientId": "11111111-1111-1111-1111-111111111111"
+}
+
+### Ask the chatbot (X-API-KEY when Chat:ApiKey is configured)
+POST {{host}}/api/chat
+Content-Type: application/json
+X-API-KEY: {{chatApiKey}}
+
+{
+  "sessionId": "{{sessionId}}",
+  "question": "What services do you offer?",
+  "clientId": "11111111-1111-1111-1111-111111111111"
+}
+
+### Upload a document (Admin only)
+POST {{host}}/api/knowledges
+Authorization: Bearer {{accessToken}}
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="title"
+
+Digital Transformation
+--boundary
+Content-Disposition: form-data; name="description"
+
+Service description
+--boundary
+Content-Disposition: form-data; name="language"
+
+1
+--boundary
+Content-Disposition: form-data; name="file"; filename="digital-transformation.md"
+Content-Type: text/markdown
+
+< ./data/localblob/en/digital-transformation.md
+--boundary--

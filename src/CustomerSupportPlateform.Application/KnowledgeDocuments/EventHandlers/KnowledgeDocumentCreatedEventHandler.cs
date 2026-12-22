@@ -1,111 +1,147 @@
 using CustomerSupportPlateform.Domain.Exceptions;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
 namespace CustomerSupportPlateform.Application.KnowledgeDocuments.EventHandlers;
 
-
+/// <summary>
+/// Runs the ingestion pipeline for a newly created document:
+/// extract -> clean -> chunk -> embed -> persist, then marks the document indexed.
+/// Any failure marks the document Failed with the reason, so it never stays stuck in Indexing.
+/// </summary>
 public class KnowledgeDocumentCreatedEventHandler(IEnumerable<IEmbeddingGenerator> embeddingGenerators,
-    IEnumerable<IContentExtractor> contentExtractors,IContentChunker chunker,ILogger<KnowledgeDocumentCreatedEventHandler> logger,
-    IApplicationDbContext dbContext) : INotificationHandler<KnowledgeDocumentCreatedEvent>
+    IEnumerable<IContentExtractor> contentExtractors, IContentCleaner cleaner, IContentChunker chunker,
+    ILogger<KnowledgeDocumentCreatedEventHandler> logger, IApplicationDbContext dbContext)
+    : INotificationHandler<KnowledgeDocumentCreatedEvent>
 {
-    private readonly IEnumerable<IEmbeddingGenerator> _embeddingGenerators = embeddingGenerators;
+    private readonly IEmbeddingGenerator? _embeddingGenerator = embeddingGenerators.FirstOrDefault();
     private readonly IEnumerable<IContentExtractor> _contentExtractors = contentExtractors;
-    private readonly IContentChunker _chunker =chunker;
+    private readonly IContentCleaner _cleaner = cleaner;
+    private readonly IContentChunker _chunker = chunker;
     private readonly IApplicationDbContext _dbContext = dbContext;
     private readonly ILogger<KnowledgeDocumentCreatedEventHandler> _logger = logger;
 
     public async Task Handle(KnowledgeDocumentCreatedEvent notification, CancellationToken cancellationToken)
     {
-        // Get KnowledgeDocument 
-        var document = await _dbContext.KnowledgeDocuments.FirstOrDefaultAsync(d=>d.Id==notification.DocumentId,cancellationToken)
-                        ??throw new KnowledgeDocumentNotFoundException($"KnowledgeDocument with Id: {notification.DocumentId} not found");
-        //Mark As Indexing
-        document.RaiseDomainEvent(new KnowledgeDocumentIndexingEvent(document.Id));
+        var document = await _dbContext.KnowledgeDocuments
+            .FirstOrDefaultAsync(d => d.Id == notification.DocumentId, cancellationToken)
+            ?? throw new KnowledgeDocumentNotFoundException(
+                $"KnowledgeDocument with Id: {notification.DocumentId} not found");
 
-        _logger.LogInformation("Start indexing document with ID:{DocumentId}",document.Id);
-
-        // ingest : extracting -> cleaning -> chunking -> embedding -> persisting 
-        var extractor = _contentExtractors.FirstOrDefault(e=>e.Format == notification.ContentType);
-        var generator = _embeddingGenerators.FirstOrDefault(emb => emb.Environment == ModelsEnvironment.Development);
-
-        var content = extractor!.ExtractContent(notification.LocalPath);
-        var chunks = _chunker.Chunk(content,notification.ContentType);
-        
-        var index = 0;
-        foreach(var chunk in chunks)
+        try
         {
-            var embeddedVector = await generator!.GenerateEmbeddingAsync(chunk);
-            if (embeddedVector is null)
-            {
-                // either all chunks get embeded or either way document get failed as IndexStatus
-                document.RaiseDomainEvent(new KnowledgeDocumentFailedIndexingEvent(document.Id));
-                _logger.LogWarning("Failed indexing document with Id:{DocumentId}",document.Id);
-                return ;
-                
-            }
-            var documentChunk = DocumentChunk.CreateNew(index++,document.Id,chunk,embeddedVector,document.Language);
-            _dbContext.Add(documentChunk);
-        }
-        
-        await _dbContext.SaveChangesAsync(cancellationToken);
-    }
+            document.MarkAsIndexing();
+            await _dbContext.SaveChangesAsync(cancellationToken);
 
- 
+            _logger.LogInformation("Start indexing document {DocumentId}", document.Id);
+
+            var extractor = _contentExtractors.FirstOrDefault(e => e.Format == notification.ContentType)
+                ?? throw new NotSupportedException($"No extractor for content type '{notification.ContentType}'.");
+
+            if (_embeddingGenerator is null)
+                throw new InvalidOperationException("No embedding generator is registered.");
+
+            var content = _cleaner.Clean(extractor.ExtractContent(notification.LocalPath));
+            var chunks = _chunker.Chunk(content, notification.ContentType);
+
+            if (chunks.Count == 0)
+                throw new InvalidOperationException("Document produced no indexable chunks.");
+
+            var index = 0;
+            foreach (var chunk in chunks)
+            {
+                var embeddedVector = await _embeddingGenerator.GenerateEmbeddingAsync(chunk, cancellationToken);
+                if (embeddedVector is null)
+                    throw new EmbeddingGenerationException("Embedding provider returned an empty embedding.");
+
+                _dbContext.Add(DocumentChunk.CreateNew(index++, document.Id, chunk, embeddedVector, document.Language));
+            }
+
+            document.MarkAsIndexed();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            _logger.LogInformation("Document {DocumentId} indexed with {ChunkCount} chunks", document.Id, chunks.Count);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Indexing document {DocumentId} failed", document.Id);
+            document.MarkAsFailed(ex.Message);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+    }
 }
 
-
 public class KnowledgeDocumentContentUpgradedEventHandler(IEnumerable<IEmbeddingGenerator> embeddingGenerators,
-    IEnumerable<IContentExtractor> contentExtractors, IContentChunker chunker, ILogger<KnowledgeDocumentContentUpgradedEventHandler> logger,
-    IApplicationDbContext dbContext) : INotificationHandler<KnowledgeDocumentContentUpgradedEvent>
+    IEnumerable<IContentExtractor> contentExtractors, IContentCleaner cleaner, IContentChunker chunker,
+    ILogger<KnowledgeDocumentContentUpgradedEventHandler> logger, IApplicationDbContext dbContext)
+    : INotificationHandler<KnowledgeDocumentContentUpgradedEvent>
 {
-    private readonly IEnumerable<IEmbeddingGenerator> _embeddingGenerators = embeddingGenerators;
+    private readonly IEmbeddingGenerator? _embeddingGenerator = embeddingGenerators.FirstOrDefault();
     private readonly IEnumerable<IContentExtractor> _contentExtractors = contentExtractors;
+    private readonly IContentCleaner _cleaner = cleaner;
     private readonly IContentChunker _chunker = chunker;
     private readonly IApplicationDbContext _dbContext = dbContext;
     private readonly ILogger<KnowledgeDocumentContentUpgradedEventHandler> _logger = logger;
 
     public async Task Handle(KnowledgeDocumentContentUpgradedEvent notification, CancellationToken cancellationToken)
     {
-        // Get KnowledgeDocument 
-        var document = await _dbContext.KnowledgeDocuments.FirstOrDefaultAsync(d => d.Id == notification.DocumentId, cancellationToken)
-                        ?? throw new KnowledgeDocumentNotFoundException($"KnowledgeDocument with Id: {notification.DocumentId} not found");
-        //Mark As Indexing
-        document.RaiseDomainEvent(new KnowledgeDocumentIndexingEvent(document.Id));
+        var document = await _dbContext.KnowledgeDocuments
+            .FirstOrDefaultAsync(d => d.Id == notification.DocumentId, cancellationToken)
+            ?? throw new KnowledgeDocumentNotFoundException(
+                $"KnowledgeDocument with Id: {notification.DocumentId} not found");
 
-        _logger.LogInformation("Start indexing document with ID:{DocumentId}", document.Id);
-
-        // ingest : extracting -> cleaning -> chunking -> embedding -> persisting 
-        var extractor = _contentExtractors.FirstOrDefault(e => e.Format == notification.ContentType);
-        var generator = _embeddingGenerators.FirstOrDefault(emb => emb.Environment == ModelsEnvironment.Development);
-
-        var content = extractor!.ExtractContent(notification.LocalPath);
-        var chunks = _chunker.Chunk(content, notification.ContentType);
-
-        var oldChunks  = await _dbContext.Chunks.Where(x=>x.DocumentId == document.Id)
-                        .ToListAsync(cancellationToken);
-
-        _dbContext.RemoveRange(oldChunks);
-
-        var index = 0;
-        foreach (var chunk in chunks)
+        try
         {
-            var embeddedVector = await generator!.GenerateEmbeddingAsync(chunk);
-            if (embeddedVector is null)
+            document.MarkAsIndexing();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            _logger.LogInformation("Start re-indexing document {DocumentId}", document.Id);
+
+            var extractor = _contentExtractors.FirstOrDefault(e => e.Format == notification.ContentType)
+                ?? throw new NotSupportedException($"No extractor for content type '{notification.ContentType}'.");
+
+            if (_embeddingGenerator is null)
+                throw new InvalidOperationException("No embedding generator is registered.");
+
+            var content = _cleaner.Clean(extractor.ExtractContent(notification.LocalPath));
+            var chunks = _chunker.Chunk(content, notification.ContentType);
+
+            if (chunks.Count == 0)
+                throw new InvalidOperationException("Document produced no indexable chunks.");
+
+            var oldChunks = await _dbContext.Chunks
+                .Where(x => x.DocumentId == document.Id)
+                .ToListAsync(cancellationToken);
+
+            _dbContext.RemoveRange(oldChunks);
+
+            var index = 0;
+            foreach (var chunk in chunks)
             {
-                // either all chunks get embeded or either way document get failed as IndexStatus
-                document.RaiseDomainEvent(new KnowledgeDocumentFailedIndexingEvent(document.Id));
-                _logger.LogWarning("Failed indexing document with Id:{DocumentId}", document.Id);
-                return;
+                var embeddedVector = await _embeddingGenerator.GenerateEmbeddingAsync(chunk, cancellationToken);
+                if (embeddedVector is null)
+                    throw new EmbeddingGenerationException("Embedding provider returned an empty embedding.");
 
+                _dbContext.Add(DocumentChunk.CreateNew(index++, document.Id, chunk, embeddedVector, document.Language));
             }
-            var documentChunk = DocumentChunk.CreateNew(index++, document.Id, chunk, embeddedVector, document.Language);
-            _dbContext.Add(documentChunk);
+
+            document.MarkAsIndexed();
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            _logger.LogInformation("Document {DocumentId} re-indexed with {ChunkCount} chunks", document.Id, chunks.Count);
         }
-
-        document.MarkAsIndexed();
-        await _dbContext.SaveChangesAsync(cancellationToken);
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Re-indexing document {DocumentId} failed", document.Id);
+            document.MarkAsFailed(ex.Message);
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
     }
-
-
 }

@@ -1,0 +1,9 @@
+.git
+.vs
+**/bin
+**/obj
+admin-panel/node_modules
+admin-panel/dist
+tests
+*.user
+*.suo

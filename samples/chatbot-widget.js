@@ -82,11 +82,6 @@
     }
   }
 
-  function escapeHtml(str) {
-    var div = document.createElement("div");
-    div.textContent = str;
-    return div.innerHTML;
-  }
 
   function buildStyles(primaryColor) {
     return (
@@ -273,7 +268,7 @@
     this.sendBtn.disabled = true;
     this.inputEl.disabled = true;
 
-    var typingEl = this._appendMessage("Typing...", "typing");
+    var typingEl = this._appendMessage("Responding...", "typing");
 
     var self = this;
     var url = this.config.apiUrl + this.config.chatEndpoint;

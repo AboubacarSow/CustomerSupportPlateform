@@ -1,3 +1,3 @@
 namespace CustomerSupportPlateform.Application.ChatSessions.Features.Dtos;
 
-public record SessionDto(Guid Id);
+public record SessionDto(Guid Id, DateTime CreatedAt);

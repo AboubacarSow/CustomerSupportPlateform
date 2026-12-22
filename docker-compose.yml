@@ -1,0 +1,94 @@
+name: customer support platform
+
+services:
+  postgres:
+    image: pgvector/pgvector:pg16
+    container_name: systek-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_DB: ${POSTGRES_DB:-customer_supportdb}
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d customer_supportdb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-provider
+    restart: unless-stopped
+    ports:
+      - "11434:11434"
+    volumes:
+      - ollama_data:/root/.ollama
+
+  api:
+    build:
+      context: .
+      dockerfile: src/CustomerSupportPlateform.API/Dockerfile
+    container_name: customer-support-api
+    restart: unless-stopped
+    environment:
+      ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-customer_supportdb};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      Ai__Provider: ${AI_PROVIDER:-Ollama}
+      Ollama__Endpoint: ${OLLAMA_ENDPOINT:-http://ollama:11434}
+   
+      Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text:latest}
+      Jwt__Issuer: ${JWT_ISSUER:-CustomerSupportPlateform}
+      Jwt__Audience: ${JWT_AUDIENCE:-CustomerSupportPlateform.Clients}
+      Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY to a secret of at least 32 characters}
+      Jwt__AccessTokenMinutes: ${JWT_ACCESS_TOKEN_MINUTES:-15}
+      Jwt__RefreshTokenDays: ${JWT_REFRESH_TOKEN_DAYS:-14}
+      AdminSeed__Email: ${ADMIN_SEED_EMAIL:-admin@example.com}
+      AdminSeed__Password: ${ADMIN_SEED_PASSWORD:?Set ADMIN_SEED_PASSWORD before starting Compose}
+      AdminSeed__FirstName: ${ADMIN_SEED_FIRST_NAME:-Administrator}
+      AdminSeed__LastName: ${ADMIN_SEED_LAST_NAME:-Admin}
+      PromptSetting__System: ${PROMPT_SETTING_SYSTEM:-You are a customer support assistant. Answer using only the supplied context. If it does not contain the answer, say so. Reply in the same language as the question.}
+      Rag__TopK: ${RAG_TOP_K:-4}
+      Rag__MaxDistance: ${RAG_MAX_DISTANCE:-0.35}
+      Rag__MaxHistoryMessages: ${RAG_MAX_HISTORY_MESSAGES:-20}
+      Rag__NoAnswerMessage: ${RAG_NO_ANSWER_MESSAGE:-I don't have information about that in the knowledge base. Please rephrase your question or contact our support team.}
+      Chat__ApiKey: ${CHAT_API_KEY:-}
+      Cors__AllowedOrigins__0: ${CORS_ALLOWED_ORIGIN_0:-}
+      RateLimiting__ChatPermitsPerMinute: ${RATE_LIMITING_CHAT_PERMITS_PER_MINUTE:-20}
+      Outbox__BatchSize: ${OUTBOX_BATCH_SIZE:-20}
+      Outbox__PollingInterval: ${OUTBOX_POLLING_INTERVAL:-00:00:10}
+      Outbox__MaxAttempts: ${OUTBOX_MAX_ATTEMPTS:-5}
+      Outbox__BaseBackoff: ${OUTBOX_BASE_BACKOFF:-00:00:30}
+      BucketSettings__BucketName: ${BUCKET_NAME:-}
+      AWS__Region: ${AWS_REGION:-us-east-1}
+      AWS__AccessKey: ${AWS_ACCESS_KEY:-}
+      AWS__SecretKey: ${AWS_SECRET_KEY:-}
+      AWS__ServiceURL: ${AWS_SERVICE_URL:-}
+      AWS__ForcePathStyle: ${AWS_FORCE_PATH_STYLE:-false}
+      AllowedHosts: ${ALLOWED_HOSTS:-*}
+      Logging__LogLevel__Default: ${LOG_LEVEL_DEFAULT:-Information}
+      Logging__LogLevel__Microsoft.AspNetCore: ${LOG_LEVEL_ASPNETCORE:-Warning}
+    ports:
+      - "5077:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  admin-panel:
+    build:
+      context: ./admin-panel
+      dockerfile: Dockerfile
+    container_name: customer-support-admin
+    restart: unless-stopped
+    ports:
+      - "3000:80"
+    depends_on:
+      - api
+
+volumes:
+  postgres_data:
+  ollama_data:

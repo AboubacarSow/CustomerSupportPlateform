@@ -8,10 +8,17 @@ public class ConversationMessageConfiguration : IEntityTypeConfiguration<Convers
     {
         builder.HasKey(m => m.Id);
 
+        builder.Property(m => m.Role)
+            .HasMaxLength(32)
+            .IsRequired();
+
+        builder.Property(m => m.Content)
+            .IsRequired();
+
         builder.HasOne(m => m.Session)
             .WithMany()
             .OnDelete(DeleteBehavior.Cascade);
-        
+
+        builder.HasIndex(m => new { m.SessionId, m.CreatedAt });
     }
 }
-

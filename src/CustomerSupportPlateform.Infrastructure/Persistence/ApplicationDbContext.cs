@@ -1,18 +1,13 @@
-
-
-
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 
 namespace CustomerSupportPlateform.Infrastructure.Persistence;
 
 
-internal class ApplicationDbContext : IdentityDbContext<ApplicationUser,ApplicationRole,string>, IApplicationDbContext
+internal class ApplicationDbContext : IdentityDbContext<ApplicationUser, ApplicationRole, string>, IApplicationDbContext
 {
     public ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : base(options)
     {
     }
-
-  
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -23,8 +18,7 @@ internal class ApplicationDbContext : IdentityDbContext<ApplicationUser,Applicat
 
     async Task IApplicationDbContext.SaveChangesAsync(CancellationToken cancellationToken)
     {
-         await base.SaveChangesAsync(cancellationToken);
-
+        await base.SaveChangesAsync(cancellationToken);
     }
 
     void IApplicationDbContext.Add<TEntity>(TEntity entity)
@@ -32,7 +26,6 @@ internal class ApplicationDbContext : IdentityDbContext<ApplicationUser,Applicat
         base.Add<TEntity>(entity);
     }
 
- 
     void IApplicationDbContext.Remove<TEntity>(TEntity entity)
     {
         base.Remove<TEntity>(entity);
@@ -47,11 +40,12 @@ internal class ApplicationDbContext : IdentityDbContext<ApplicationUser,Applicat
     internal DbSet<Session> Sessions => Set<Session>();
     internal DbSet<KnowledgeDocument> KnowledgeDocuments => Set<KnowledgeDocument>();
     internal DbSet<DocumentChunk> Chunks => Set<DocumentChunk>();
-
     internal DbSet<OutBoxMessage> OutBoxMessages => Set<OutBoxMessage>();
+    internal DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
 
     IQueryable<ConversationMessage> IApplicationDbContext.ConversationMessages => ConversationMessages;
     IQueryable<Session> IApplicationDbContext.Sessions => Sessions;
     IQueryable<KnowledgeDocument> IApplicationDbContext.KnowledgeDocuments => KnowledgeDocuments;
     IQueryable<DocumentChunk> IApplicationDbContext.Chunks => Chunks;
+    IQueryable<OutBoxMessage> IApplicationDbContext.OutBoxMessages => OutBoxMessages;
 }

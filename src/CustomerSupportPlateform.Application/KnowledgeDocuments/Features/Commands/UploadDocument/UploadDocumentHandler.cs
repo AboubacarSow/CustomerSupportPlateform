@@ -3,96 +3,84 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CustomerSupportPlateform.Application.KnowledgeDocuments.Features.Commands.UploadDocument;
 
-public record UploadDocumentCommand(string Title, string Description,Language Language, IFormFile File) : 
-    IRequest<(Guid,string,string,IndexStatus)>;
+public record UploadDocumentCommand(string Title, string Description, Language Language, IFormFile File) :
+    IRequest<(Guid, string, string, IndexStatus)>;
 
-public class UploadDocumentValidator: AbstractValidator<UploadDocumentCommand>
+public class UploadDocumentValidator : AbstractValidator<UploadDocumentCommand>
 {
+    private static readonly long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
+
     public UploadDocumentValidator()
     {
-        RuleFor(d=>d.Title).NotEmpty()
-            .WithMessage("Title Field cannot be Empty");
+        RuleFor(d => d.Title).NotEmpty()
+            .WithMessage("Title Field cannot be Empty")
+            .MaximumLength(300)
+            .WithMessage("Title must not exceed 300 characters");
+
+        RuleFor(d => d.Description)
+            .MaximumLength(2000)
+            .WithMessage("Description must not exceed 2000 characters");
 
         RuleFor(d => d.File).NotNull()
             .WithMessage("File is required");
 
+        RuleFor(d => d.File!.Length)
+            .GreaterThan(0).WithMessage("File cannot be empty")
+            .LessThanOrEqualTo(MaxFileSizeBytes).WithMessage("File must not exceed 10 MB");
 
-        RuleFor(d=>d.Language).NotEmpty()
+        RuleFor(d => d.Language).NotEmpty()
             .IsInEnum()
             .WithMessage("Language is required");
     }
 }
+
 public class UploadDocumentHandler(ILocalStorage localStorage,
     IApplicationDbContext dbContext) : IRequestHandler<UploadDocumentCommand, (Guid, string, string, IndexStatus)>
 {
-
-    private readonly HashSet<string> _extensions = new(StringComparer.OrdinalIgnoreCase) 
-    { 
+    private static readonly HashSet<string> _extensions = new(StringComparer.OrdinalIgnoreCase)
+    {
         ".md", ".pdf", ".docx"
     };
-    public async ValueTask<(Guid, string, string, IndexStatus)> Handle(UploadDocumentCommand request, CancellationToken cancellationToken)
+
+    public async ValueTask<(Guid, string, string, IndexStatus)> Handle(UploadDocumentCommand request,
+        CancellationToken cancellationToken)
     {
         var fileExtension = Path.GetExtension(request.File.FileName);
-        if (_extensions.Contains(fileExtension))
+        if (!_extensions.Contains(fileExtension))
         {
             throw new FileUploadedExtensionException(string.Join(" ,", _extensions));
         }
-        using var stream = new MemoryStream();
-        await request.File.CopyToAsync(stream, cancellationToken);
-        
 
-        var isFileTheSameNameExist = localStorage.IsFileAlreadyExists(request.File.FileName,
-                                            request.Language);
+        var localStoragePath = await localStorage.UploadFileToTempAsync(request.File, request.Language);
 
-        var localStoragePath = await localStorage.UploadFileToTempAsync(request.File,
-                                            request.Language);
-        
+        var document = await dbContext.KnowledgeDocuments
+            .FirstOrDefaultAsync(x => x.OriginalFileName == request.File.FileName
+                                      && x.Language == request.Language, cancellationToken);
 
-        if (isFileTheSameNameExist)
+        if (document is not null)
         {
-            var document = await dbContext.KnowledgeDocuments.FirstOrDefaultAsync(x=>x.StoragePath == localStoragePath,
-                cancellationToken)
-               ?? throw new KnowledgeDocumentNotFoundException($"KnowledgeDocument with local storage:{localStoragePath} not found");
-
-
-            document.UpgradeDocumentContent(request.Title,
-                request.Description,
-                request.File.Length);
-
+            document.UpgradeDocumentContent(request.Title, request.Description, request.File.Length);
             document.RaiseDomainEvent(new KnowledgeDocumentContentUpgradedEvent(document.Id,
-                                document.ContentType,
-                                document.StoragePath));
+                document.ContentType, localStoragePath));
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
-            return (document.Id,
-               document.Title,
-               document.Description!,
-               document.Status);
-
+            return (document.Id, document.Title, document.Description ?? string.Empty, document.Status);
         }
-        else
-        {
-            var knowledgeDocument = KnowledgeDocument.Create(request.Title, request.Description,
-                                request.File.FileName,
-                                request.File.ContentType,
-                                localStoragePath, request.File.Length,
-                                request.Language);
 
-             dbContext.Add(knowledgeDocument);
+        var knowledgeDocument = KnowledgeDocument.Create(request.Title, request.Description,
+            request.File.FileName,
+            request.File.ContentType,
+            localStoragePath, request.File.Length,
+            request.Language);
 
-            await dbContext.SaveChangesAsync(cancellationToken);
+        dbContext.Add(knowledgeDocument);
 
-            return (knowledgeDocument.Id,
-           knowledgeDocument.Title,
-           knowledgeDocument.Description!,
-           knowledgeDocument.Status);
-        }
-         
+        await dbContext.SaveChangesAsync(cancellationToken);
 
-       
-
+        return (knowledgeDocument.Id,
+            knowledgeDocument.Title,
+            knowledgeDocument.Description ?? string.Empty,
+            knowledgeDocument.Status);
     }
-
-  
 }

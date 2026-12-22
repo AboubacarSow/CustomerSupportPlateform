@@ -6,16 +6,15 @@ public class GetDocumentByIdEndpoint : ICarterModule
 {
     public void AddRoutes(IEndpointRouteBuilder app)
     {
-        app.MapGet("/api/knowledges/{id:Guid}", async (IMediator sender,Guid id) =>
+        app.MapGet("/api/knowledges/{id:Guid}", async (IMediator sender, Guid id, CancellationToken cancellationToken) =>
         {
-            var result = await sender.Send(new GetDocumentByIdQuery(id));
+            var result = await sender.Send(new GetDocumentByIdQuery(id), cancellationToken);
 
             return Results.Ok(result);
-        }).Produces<DocumentDto>((int)HttpStatusCode.OK)
+        })
+        .Produces<DocumentDto>((int)HttpStatusCode.OK)
         .WithDescription("Gets Knowledge Document Details")
         .WithTags("Knowledges")
-        .RequireAuthorization();
+        .RequireAuthorization(policy => policy.RequireRole(Roles.Admin));
     }
 }
-
-

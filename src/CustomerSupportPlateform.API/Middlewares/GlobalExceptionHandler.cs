@@ -2,7 +2,6 @@ using CustomerSupportPlateform.Domain.Exceptions;
 using FluentValidation;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Mvc;
-using System.Net;
 
 namespace CustomerSupportPlateform.API.Middlewares;
 
@@ -12,37 +11,46 @@ public class GlobalExceptionHandler(ILogger<GlobalExceptionHandler> logger) : IE
     public async ValueTask<bool> TryHandleAsync(HttpContext httpContext, Exception exception,
         CancellationToken cancellationToken)
     {
-        if(exception != null)
+        var (status, title, detail) = exception switch
         {
-            logger.LogError("An Unhandled exception occured");
-            (int status, string message) = exception switch
-            {
-                ArgumentNullException => ((int)HttpStatusCode.BadRequest, exception.Message),
-                ValidationException => ((int)HttpStatusCode.BadRequest, exception.Message),
-                NotFoundException => ((int)HttpStatusCode.NotFound, exception.Message),
-                FileUploadedExtensionException=> ((int)HttpStatusCode.BadRequest, exception.Message),
-                _ => ((int)HttpStatusCode.InternalServerError, $"Something went wrong happen:{exception.Message}")
+            ArgumentNullException => (StatusCodes.Status400BadRequest, "Bad request", exception.Message),
+            ArgumentException => (StatusCodes.Status400BadRequest, "Bad request", exception.Message),
+            ValidationException => (StatusCodes.Status400BadRequest, "Validation failed", exception.Message),
+            NotFoundException => (StatusCodes.Status404NotFound, "Not found", exception.Message),
+            InvalidCredentialsException => (StatusCodes.Status401Unauthorized, "Unauthorized", exception.Message),
+            FileUploadedExtensionException => (StatusCodes.Status400BadRequest, "Unsupported file", exception.Message),
+            InvalidOperationException => (StatusCodes.Status409Conflict, "Conflict", exception.Message),
+            NotSupportedException => (StatusCodes.Status415UnsupportedMediaType, "Unsupported media type",
+                exception.Message),
+            EmbeddingGenerationException => (StatusCodes.Status503ServiceUnavailable, "Embedding provider unavailable",
+                "The embedding provider is unavailable. Please try again later."),
+            ChatCompletionException => (StatusCodes.Status503ServiceUnavailable, "Chat provider unavailable",
+                "The chat provider is unavailable. Please try again later."),
+            _ => (StatusCodes.Status500InternalServerError, "Internal server error",
+                "An unexpected error occurred. Please try again later.")
+        };
 
-            };
-
-            var problem = new ProblemDetails()
-            {
-                Detail = message,
-                Status = status,
-                Type = exception?.HelpLink,
-            };
-
-        
-            httpContext.Response.StatusCode = status;
-            await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
-            return true;
-        }
+        if (status >= 500)
+            logger.LogError(exception, "Unhandled exception on {Method} {Path} (trace {TraceId})",
+                httpContext.Request.Method, httpContext.Request.Path, httpContext.TraceIdentifier);
         else
-        {
-            return true;
-        }
-        
+            logger.LogWarning("Handled {ExceptionType}: {Message} (trace {TraceId})",
+                exception.GetType().Name, exception.Message, httpContext.TraceIdentifier);
 
-        
+        // Never leak internal exception messages on 5xx.
+        var problem = new ProblemDetails
+        {
+            Title = title,
+            Detail = detail,
+            Status = status,
+            Type = exception.HelpLink,
+            Instance = httpContext.Request.Path
+        };
+        problem.Extensions["traceId"] = httpContext.TraceIdentifier;
+
+        httpContext.Response.StatusCode = status;
+        httpContext.Response.ContentType = "application/problem+json";
+        await httpContext.Response.WriteAsJsonAsync(problem, cancellationToken);
+        return true;
     }
 }

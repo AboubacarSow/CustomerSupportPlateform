@@ -1,51 +1,51 @@
-using ConduitR.Abstractions;
 using CustomerSupportPlateform.Domain.DDD;
 using CustomerSupportPlateform.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore.Diagnostics;
-using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json;
 
 namespace CustomerSupportPlateform.Infrastructure.Interceptors;
 
-public class DispatchDomainEventInterceptor(IServiceScopeFactory serviceScopeFactory) : SaveChangesInterceptor 
+/// <summary>
+/// Writes every raised domain event to the outbox in the same SaveChanges as the business
+/// change, so a rollback never loses an event and a commit never publishes one twice.
+/// </summary>
+public class DispatchDomainEventInterceptor : SaveChangesInterceptor
 {
-    private readonly IServiceScopeFactory _scopeFactory = serviceScopeFactory;
-
- 
-
-    public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+    public override ValueTask<InterceptionResult<int>> SavingChangesAsync(DbContextEventData eventData,
+        InterceptionResult<int> result, CancellationToken cancellationToken = default)
     {
-        await DispatchDomainEvent(eventData.Context, cancellationToken);
-        return await base.SavingChangesAsync(eventData, result, cancellationToken);
+        DispatchDomainEvent(eventData.Context, cancellationToken);
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
     }
-    
-    private  async Task DispatchDomainEvent(DbContext? context,CancellationToken cancellationToken=default)
+
+    public override InterceptionResult<int> SavingChanges(DbContextEventData eventData,
+        InterceptionResult<int> result)
     {
-        var scope = _scopeFactory.CreateScope();
-        var mediator = scope.ServiceProvider.GetRequiredService<IMediator>() 
-            ?? throw new ArgumentNullException("Mediator not instanciated");
-        if (context == null)
+        DispatchDomainEvent(eventData.Context, CancellationToken.None);
+        return base.SavingChanges(eventData, result);
+    }
+
+    private static void DispatchDomainEvent(DbContext? context, CancellationToken cancellationToken)
+    {
+        if (context is null)
             return;
 
         var entities = context
             .ChangeTracker.Entries<IHasDomainEvent>()
-            .Where(e=>e.Entity.DomainEvents.Any())
+            .Where(e => e.Entity.DomainEvents.Count > 0)
             .ToList();
 
-        var events = entities.SelectMany(e=>e.Entity.DomainEvents).ToList();
+        var events = entities.SelectMany(e => e.Entity.DomainEvents).ToList();
 
         entities.ForEach(e => e.Entity.ClearDomainEvents());
 
-
-        foreach(var raisedevent in events)
+        foreach (var raisedEvent in events)
         {
             var outBoxMessage = new OutBoxMessage(
-                payload:JsonSerializer.Serialize(raisedevent,raisedevent.GetType()),
-                eventType:raisedevent.GetType().AssemblyQualifiedName!);
-            
+                payload: JsonSerializer.Serialize(raisedEvent, raisedEvent.GetType()),
+                eventType: raisedEvent.GetType().AssemblyQualifiedName!);
 
-            await context.Set<OutBoxMessage>().AddAsync(outBoxMessage,cancellationToken);
+            context.Set<OutBoxMessage>().Add(outBoxMessage);
         }
-
     }
 }

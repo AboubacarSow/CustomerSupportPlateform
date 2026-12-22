@@ -10,7 +10,7 @@ internal class DocxExtractor : IContentExtractor
     {
         //var stringBuilder = new StringBuilder();
         if(!File.Exists(tempPath))
-            throw new ArgumentNullException($"File with Path:{tempPath} does not exist in Temp localstrogefolder");
+            throw new FileNotFoundException($"File with Path:{tempPath} does not exist in Temp localstorage folder", tempPath);
         using var wordProcessingDoc = WordprocessingDocument.Open(tempPath,false);
        
         var body = wordProcessingDoc.MainDocumentPart?.Document!.Body;

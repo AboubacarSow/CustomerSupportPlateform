@@ -1,4 +1,7 @@
 <Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/CustomerSupportPlateform.Tests/CustomerSupportPlateform.Tests.csproj" />
+  </Folder>
   <Folder Name="/src/">
     <Project Path="src/CustomerSupportPlateform.API/CustomerSupportPlateform.API.csproj" />
     <Project Path="src/CustomerSupportPlateform.Application/CustomerSupportPlateform.Application.csproj" />
