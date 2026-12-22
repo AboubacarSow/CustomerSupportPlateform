@@ -12,12 +12,14 @@
  *     defer
  *   ></script>
  *
- * All data-* attributes are optional except data-api-url.
+ * All data-* attributes are optional except data-api-url. Set data-api-key when the API
+ * requires Chat:ApiKey.
  */
 (function () {
   "use strict";
 
-  var CONVERSATION_STORAGE_KEY = "systek_chat_conversation_id";
+  var CLIENT_STORAGE_KEY = "systek_chat_client_id";
+  var SESSION_STORAGE_KEY = "systek_chat_session_id";
 
   function getCurrentScript() {
     // document.currentScript is null by the time async callbacks run,
@@ -31,6 +33,7 @@
     var ds = (scriptEl && scriptEl.dataset) || {};
     return {
       apiUrl: (ds.apiUrl || "").replace(/\/$/, ""),
+      apiKey: ds.apiKey || "",
       primaryColor: ds.primaryColor || "#2b6cb0",
       title: ds.title || "Support Chat",
       greeting: ds.greeting || "Hi! How can I help you today?",
@@ -48,17 +51,24 @@
     return;
   }
 
- function getStoredConversationId() {
+  function getStoredClientId() {
     try {
-      var existing = window.sessionStorage.getItem(CONVERSATION_STORAGE_KEY);
+      var existing = window.sessionStorage.getItem(CLIENT_STORAGE_KEY);
       if (existing) return existing;
 
       var newId = generateGuid();
-      window.sessionStorage.setItem(CONVERSATION_STORAGE_KEY, newId);
+      window.sessionStorage.setItem(CLIENT_STORAGE_KEY, newId);
       return newId;
     } catch (e) {
-      // storage blocked — fall back to an in-memory id for this page load only
       return generateGuid();
+    }
+  }
+
+  function getStoredSessionId() {
+    try {
+      return window.sessionStorage.getItem(SESSION_STORAGE_KEY);
+    } catch (e) {
+      return null;
     }
   }
 
@@ -74,11 +84,11 @@
     });
   }
 
-  function storeConversationId(id) {
+  function storeSessionId(id) {
     try {
-      window.sessionStorage.setItem(CONVERSATION_STORAGE_KEY, id);
+      window.sessionStorage.setItem(SESSION_STORAGE_KEY, id);
     } catch (e) {
-      /* non-fatal: conversation continuity just won't persist across reloads */
+      // Session will remain available for this page load.
     }
   }
 
@@ -124,7 +134,8 @@
     this.config = config;
     this.isOpen = false;
     this.isWaiting = false;
-    this.conversationId = getStoredConversationId();
+    this.clientId = getStoredClientId();
+    this.sessionId = getStoredSessionId();
     this.container = null;
     this.shadow = null;
     this.messagesEl = null;
@@ -248,6 +259,29 @@
     }
   };
 
+  ChatbotWidget.prototype._ensureSession = function () {
+    if (this.sessionId) return Promise.resolve(this.sessionId);
+
+    var self = this;
+    return fetch(this.config.apiUrl + "/api/sessions", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ clientId: this.clientId }),
+    }).then(function (response) {
+      if (!response.ok) {
+        throw new Error("Session creation failed with status " + response.status);
+      }
+      return response.json();
+    }).then(function (session) {
+      var sessionId = session && (session.id || session.Id);
+      if (!sessionId) throw new Error("Session creation returned no session id.");
+
+      self.sessionId = sessionId;
+      storeSessionId(sessionId);
+      return sessionId;
+    });
+  };
+
   ChatbotWidget.prototype._appendMessage = function (text, kind) {
     var el = document.createElement("div");
     el.className = "msg " + kind;
@@ -273,14 +307,21 @@
     var self = this;
     var url = this.config.apiUrl + this.config.chatEndpoint;
 
-    fetch(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      sessionId: this.conversationId,
-      question: text,
-    }),
-  })
+    this._ensureSession()
+      .then(function () {
+        var headers = { "Content-Type": "application/json" };
+        if (self.config.apiKey) headers["X-API-KEY"] = self.config.apiKey;
+
+        return fetch(url, {
+          method: "POST",
+          headers: headers,
+          body: JSON.stringify({
+            sessionId: self.sessionId,
+            question: text,
+            clientId: self.clientId,
+          }),
+        });
+      })
     .then(function (response) {
       if (!response.ok) {
         throw new Error("Request failed with status " + response.status);

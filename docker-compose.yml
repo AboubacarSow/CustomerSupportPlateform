@@ -37,11 +37,12 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: ${ASPNETCORE_ENVIRONMENT:-Production}
       ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-customer_supportdb};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD:-postgres}
+      ConnectionStrings__DefaultConnection: Host=postgres;Port=5432;Database=${POSTGRES_DB:-customer_supportdb};Username=${POSTGRES_USER:-postgres};Password=${POSTGRES_PASSWORD}
       Ai__Provider: ${AI_PROVIDER:-Ollama}
       Ollama__Endpoint: ${OLLAMA_ENDPOINT:-http://ollama:11434}
    
       Ollama__EmbeddingModel: ${OLLAMA_EMBEDDING_MODEL:-nomic-embed-text:latest}
+      Ollama__ChatModel: ${OLLAMA_CHAT_MODEL}
       Jwt__Issuer: ${JWT_ISSUER:-CustomerSupportPlateform}
       Jwt__Audience: ${JWT_AUDIENCE:-CustomerSupportPlateform.Clients}
       Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY to a secret of at least 32 characters}
