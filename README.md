@@ -1,14 +1,14 @@
 # Customer Support Platform
 
-A self-hosted, bilingual (English/Turkish) RAG customer-support platform built with .NET 9.
+A bilingual (English/Turkish) customer-support knowledge platform, currently implemented as a self-hosted RAG service built with .NET 9.
 
-The project turns Markdown, PDF, and DOCX knowledge documents into searchable vector data and exposes that knowledge through an embeddable chat widget and a React administration panel.
+The current application turns Markdown, PDF, and DOCX knowledge documents into searchable vector data and exposes that knowledge through an embeddable chat widget and a React administration panel.
 
 ![.NET](https://img.shields.io/badge/.NET-9-512BD4?logo=dotnet&logoColor=white)
 ![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-4169E1?logo=postgresql)
 ![React](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
 ![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?logo=docker&logoColor=white)
-![License](https://img.shields.io/badge/license-MIT-green)
+![Project status](https://img.shields.io/badge/status-in%20development-orange)
 
 ## Current stage
 
@@ -29,7 +29,18 @@ The core platform is implemented and runnable as a Docker Compose stack. The fol
 - A React administration panel for dashboard, documents, sessions, and users
 - Docker images and GitHub Actions CI
 
-This is currently an internship-stage, self-hosted implementation rather than a hardened multi-tenant SaaS.
+This is currently an internship-stage, self-hosted implementation. The RAG flow is a conventional retrieval-and-answer pipeline; an agentic experience, managed cloud service, mobile client, and public open-source release are planned, not implemented. It is not yet a hardened multi-tenant SaaS.
+
+## Product direction
+
+The long-term goal is to make the platform useful to organizations with different technical needs:
+
+- **Self-hosted:** an open-source deployment that organizations can run and operate in their own environment.
+- **Managed cloud:** a hosted option for organizations that want the product without provisioning and maintaining its infrastructure.
+- **AI support that can act:** evolve the current linear RAG flow into a grounded assistant that can choose appropriate retrieval and support actions instead of only retrieving context and generating one answer.
+- **Mobile sales companion:** give sales agents a practical, mobile-first way to find approved product knowledge and use AI assistance while preparing for and following up on customer conversations.
+
+These are product goals, not current capabilities. The project is still establishing its core platform and deployment boundaries before taking on those larger releases.
 
 ## Features
 
@@ -80,10 +91,11 @@ flowchart LR
     Q --> APP[Application Workflows]
 
     APP --> DB[(PostgreSQL + pgvector)]
-    APP --> LOCAL[Temporary Local Storage]
+    APP --> BLOB[Azure Blob Storage / Azurite]
     APP --> OUTBOX[Outbox Processor]
 
-    OUTBOX --> EXTRACT[PDF / DOCX / Markdown Extraction]
+    OUTBOX --> BLOB
+    BLOB --> EXTRACT[PDF / DOCX / Markdown Extraction]
     EXTRACT --> CHUNK[Semantic Chunking]
     CHUNK --> EMBED[Embedding Provider]
     EMBED --> DB
@@ -413,6 +425,9 @@ The GitHub Actions workflow runs both the backend build/test suite and the admin
 - Documents already stored by earlier versions as local file paths must be re-uploaded or migrated into Blob Storage before indexing with this version.
 - The platform is not a complete multi-tenant SaaS with organization isolation.
 - Documents are shared through the knowledge base rather than owned by individual users.
+- The current assistant follows a fixed RAG flow; it does not plan tasks, choose tools, or take agent actions.
+- There is no hosted cloud offering or mobile application yet.
+- The intended public open-source release is not ready; the project does not yet include a license or contribution process.
 - Language detection is heuristic and can misclassify very short or neutral text.
 - Chat answers are non-streaming.
 - No automated RAG retrieval/answer evaluation suite is included.
@@ -436,13 +451,14 @@ The GitHub Actions workflow runs both the backend build/test suite and the admin
 - [x] Document CRUD and indexing status
 - [x] Persistent chat sessions and history
 - [x] Public chat API key and per-IP rate limiting
+- [x] Azure Blob Storage integration with Azurite for local development
 - [x] React administration panel
 - [x] Docker Compose stack
 - [x] GitHub Actions CI
 
-### Next
+### Platform foundations
 
-- [ ] Validate and document production S3/Railway bucket deployment
+- [ ] Validate and document production Azure Blob Storage configuration
 - [ ] Harden multi-tenant document and session ownership
 - [ ] Add streaming chat responses
 - [ ] Add document update/re-indexing controls
@@ -451,7 +467,30 @@ The GitHub Actions workflow runs both the backend build/test suite and the admin
 - [ ] Add usage quotas and client registration
 - [ ] Improve production observability and backup procedures
 - [ ] Add end-to-end and integration tests
-- [ ] Add Kubernetes or managed-cloud deployment templates
+
+### Agentic RAG
+
+- [ ] Design an agent workflow that can select from bounded knowledge and support tools instead of always following one retrieval pass
+- [ ] Let the assistant refine searches or ask clarifying questions when retrieved evidence is insufficient
+- [ ] Add source-grounding, permission checks, action limits, audit trails, and human handoff before enabling consequential actions
+- [ ] Evaluate agent decisions and answers against repeatable support scenarios
+
+### Open-source and deployment options
+
+- [ ] Choose and add an open-source license before announcing an open-source release
+- [ ] Publish contribution, security-reporting, and release guidance
+- [ ] Make self-hosted installation, upgrades, backups, and provider configuration straightforward
+- [ ] Design a managed cloud option for customers who do not want to operate the infrastructure
+- [ ] Build tenant isolation, provisioning, metering, billing, and operational controls before offering a multi-tenant cloud service
+- [ ] Document deployment options and clearly describe what data each option stores and processes
+
+### Mobile sales companion
+
+- [ ] Validate mobile workflows with sales agents before selecting a client framework
+- [ ] Build a secure mobile client for quick, permission-aware access to approved product and company knowledge
+- [ ] Support sales preparation and in-conversation assistance using relevant customer and account context
+- [ ] Help capture conversation notes, summarize follow-ups, and suggest next steps for the agent to review
+- [ ] Explore CRM integration after defining supported systems, consent, and data-handling requirements
 
 ## Security notes
 
@@ -464,4 +503,4 @@ The GitHub Actions workflow runs both the backend build/test suite and the admin
 
 ## License
 
-MIT. See `LICENSE` if one is present in the repository.
+No license file is currently included. An open-source license and contribution terms will be selected before the planned public release; until then, this repository does not grant reuse rights.

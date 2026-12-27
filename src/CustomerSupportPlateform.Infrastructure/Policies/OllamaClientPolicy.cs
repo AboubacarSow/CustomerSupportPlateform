@@ -9,7 +9,7 @@ public class OllamaPolicy
 {
 
     public static AsyncRetryPolicy<HttpResponseMessage> ImmediatRetry =>
-        Policy.HandleResult<HttpResponseMessage>(res =>!res.IsSuccessStatusCode)
+        Policy.HandleResult<HttpResponseMessage>(static res =>!res.IsSuccessStatusCode)
               .RetryAsync(7);
     public static AsyncRetryPolicy<HttpResponseMessage> WaitAndTry =>
         Policy.HandleResult<HttpResponseMessage>(static res => !res.IsSuccessStatusCode)
