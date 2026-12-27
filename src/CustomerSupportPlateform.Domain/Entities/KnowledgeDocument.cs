@@ -48,10 +48,11 @@ public class KnowledgeDocument : BaseEntity, IHasDomainEvent
     /// <summary>
     /// Replaces the content of an existing document and re-runs indexing from the pending state.
     /// </summary>
-    public void UpgradeDocumentContent(string title, string? description, long size)
+    public void UpgradeDocumentContent(string title, string? description, long size, string storagePath)
     {
         Title = title;
         Description = description;
+        StoragePath = storagePath;
         FileSize = size;
         Status = IndexStatus.Pending;
         IndexedAt = null;

@@ -34,7 +34,7 @@ public class UploadDocumentValidator : AbstractValidator<UploadDocumentCommand>
     }
 }
 
-public class UploadDocumentHandler(ILocalStorage localStorage,
+public class UploadDocumentHandler(IBlobStorage blobStorage,
     IApplicationDbContext dbContext) : IRequestHandler<UploadDocumentCommand, (Guid, string, string, IndexStatus)>
 {
     private static readonly HashSet<string> _extensions = new(StringComparer.OrdinalIgnoreCase)
@@ -51,7 +51,12 @@ public class UploadDocumentHandler(ILocalStorage localStorage,
             throw new FileUploadedExtensionException(string.Join(" ,", _extensions));
         }
 
-        var localStoragePath = await localStorage.UploadFileToTempAsync(request.File, request.Language);
+        await using var fileStream = request.File.OpenReadStream();
+        var storageId = await blobStorage.UploadAsync(
+            fileStream,
+            string.IsNullOrWhiteSpace(request.File.ContentType) ? "application/octet-stream" : request.File.ContentType,
+            cancellationToken);
+        var storageKey = storageId.ToString("N");
 
         var document = await dbContext.KnowledgeDocuments
             .FirstOrDefaultAsync(x => x.OriginalFileName == request.File.FileName
@@ -59,9 +64,9 @@ public class UploadDocumentHandler(ILocalStorage localStorage,
 
         if (document is not null)
         {
-            document.UpgradeDocumentContent(request.Title, request.Description, request.File.Length);
+            document.UpgradeDocumentContent(request.Title, request.Description, request.File.Length, storageKey);
             document.RaiseDomainEvent(new KnowledgeDocumentContentUpgradedEvent(document.Id,
-                document.ContentType, localStoragePath));
+                document.ContentType, storageKey));
 
             await dbContext.SaveChangesAsync(cancellationToken);
 
@@ -71,7 +76,7 @@ public class UploadDocumentHandler(ILocalStorage localStorage,
         var knowledgeDocument = KnowledgeDocument.Create(request.Title, request.Description,
             request.File.FileName,
             request.File.ContentType,
-            localStoragePath, request.File.Length,
+            storageKey, request.File.Length,
             request.Language);
 
         dbContext.Add(knowledgeDocument);

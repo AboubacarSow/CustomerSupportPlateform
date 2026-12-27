@@ -2,9 +2,8 @@ namespace CustomerSupportPlateform.Application.Interfaces;
 
 public interface IBlobStorage
 {
-    Task<(string,long,string)> UploadAsync(
+    Task<Guid> UploadAsync(
         Stream stream,
-        string fileName,
         string contentType,
         CancellationToken cancellationToken = default);
 

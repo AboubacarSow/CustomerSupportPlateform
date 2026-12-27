@@ -37,10 +37,11 @@ public class DocumentStateTests
             "/tmp/file.md", 100, Language.English);
         document.MarkAsIndexed();
 
-        document.UpgradeDocumentContent("New", "New desc", 200);
+        document.UpgradeDocumentContent("New", "New desc", 200, "new-blob-key");
 
         Assert.Equal(IndexStatus.Pending, document.Status);
         Assert.Null(document.IndexedAt);
         Assert.Equal("New", document.Title);
+        Assert.Equal("new-blob-key", document.StoragePath);
     }
 }

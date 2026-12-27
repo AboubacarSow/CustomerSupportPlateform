@@ -5,7 +5,7 @@ namespace CustomerSupportPlateform.Application.KnowledgeDocuments.Features.Comma
 
 public record DeleteDocumentCommand(Guid Id) : IRequest<Unit>;
 
-public class DeleteDocumentHandler(IApplicationDbContext dbContext, ILocalStorage localStorage)
+public class DeleteDocumentHandler(IApplicationDbContext dbContext, IBlobStorage blobStorage)
     : IRequestHandler<DeleteDocumentCommand, Unit>
 {
     public async ValueTask<Unit> Handle(DeleteDocumentCommand request, CancellationToken cancellationToken)
@@ -17,8 +17,7 @@ public class DeleteDocumentHandler(IApplicationDbContext dbContext, ILocalStorag
         dbContext.Remove(document);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        try { localStorage.ClearDocumentFromTemp(document.StoragePath); }
-        catch { /* best effort: the record is already gone */ }
+        await blobStorage.DeleteAsync(document.StoragePath, cancellationToken);
 
         return Unit.Value;
     }

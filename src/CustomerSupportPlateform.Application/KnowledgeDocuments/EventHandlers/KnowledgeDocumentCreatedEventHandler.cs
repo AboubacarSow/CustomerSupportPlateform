@@ -10,7 +10,7 @@ namespace CustomerSupportPlateform.Application.KnowledgeDocuments.EventHandlers;
 /// </summary>
 public class KnowledgeDocumentCreatedEventHandler(IEnumerable<IEmbeddingGenerator> embeddingGenerators,
     IEnumerable<IContentExtractor> contentExtractors, IContentCleaner cleaner, IContentChunker chunker,
-    ILogger<KnowledgeDocumentCreatedEventHandler> logger, IApplicationDbContext dbContext)
+    ILogger<KnowledgeDocumentCreatedEventHandler> logger, IApplicationDbContext dbContext, IBlobStorage blobStorage)
     : INotificationHandler<KnowledgeDocumentCreatedEvent>
 {
     private readonly IEmbeddingGenerator? _embeddingGenerator = embeddingGenerators.FirstOrDefault();
@@ -19,6 +19,7 @@ public class KnowledgeDocumentCreatedEventHandler(IEnumerable<IEmbeddingGenerato
     private readonly IContentChunker _chunker = chunker;
     private readonly IApplicationDbContext _dbContext = dbContext;
     private readonly ILogger<KnowledgeDocumentCreatedEventHandler> _logger = logger;
+    private readonly IBlobStorage _blobStorage = blobStorage;
 
     public async Task Handle(KnowledgeDocumentCreatedEvent notification, CancellationToken cancellationToken)
     {
@@ -40,7 +41,8 @@ public class KnowledgeDocumentCreatedEventHandler(IEnumerable<IEmbeddingGenerato
             if (_embeddingGenerator is null)
                 throw new InvalidOperationException("No embedding generator is registered.");
 
-            var content = _cleaner.Clean(extractor.ExtractContent(notification.LocalPath));
+            await using var contentStream = await _blobStorage.DownloadAsync(notification.LocalPath, cancellationToken);
+            var content = _cleaner.Clean(extractor.ExtractContent(contentStream));
             var chunks = _chunker.Chunk(content, notification.ContentType);
 
             if (chunks.Count == 0)
@@ -76,7 +78,7 @@ public class KnowledgeDocumentCreatedEventHandler(IEnumerable<IEmbeddingGenerato
 
 public class KnowledgeDocumentContentUpgradedEventHandler(IEnumerable<IEmbeddingGenerator> embeddingGenerators,
     IEnumerable<IContentExtractor> contentExtractors, IContentCleaner cleaner, IContentChunker chunker,
-    ILogger<KnowledgeDocumentContentUpgradedEventHandler> logger, IApplicationDbContext dbContext)
+    ILogger<KnowledgeDocumentContentUpgradedEventHandler> logger, IApplicationDbContext dbContext, IBlobStorage blobStorage)
     : INotificationHandler<KnowledgeDocumentContentUpgradedEvent>
 {
     private readonly IEmbeddingGenerator? _embeddingGenerator = embeddingGenerators.FirstOrDefault();
@@ -85,6 +87,7 @@ public class KnowledgeDocumentContentUpgradedEventHandler(IEnumerable<IEmbedding
     private readonly IContentChunker _chunker = chunker;
     private readonly IApplicationDbContext _dbContext = dbContext;
     private readonly ILogger<KnowledgeDocumentContentUpgradedEventHandler> _logger = logger;
+    private readonly IBlobStorage _blobStorage = blobStorage;
 
     public async Task Handle(KnowledgeDocumentContentUpgradedEvent notification, CancellationToken cancellationToken)
     {
@@ -106,7 +109,8 @@ public class KnowledgeDocumentContentUpgradedEventHandler(IEnumerable<IEmbedding
             if (_embeddingGenerator is null)
                 throw new InvalidOperationException("No embedding generator is registered.");
 
-            var content = _cleaner.Clean(extractor.ExtractContent(notification.LocalPath));
+            await using var contentStream = await _blobStorage.DownloadAsync(notification.LocalPath, cancellationToken);
+            var content = _cleaner.Clean(extractor.ExtractContent(contentStream));
             var chunks = _chunker.Chunk(content, notification.ContentType);
 
             if (chunks.Count == 0)

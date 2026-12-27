@@ -28,6 +28,16 @@ services:
     volumes:
       - ollama_data:/root/.ollama
 
+  blob-storage:
+    image: mcr.microsoft.com/azure-storage/azurite:latest
+    container_name: customer-support-blob
+    restart: unless-stopped
+    command: azurite --blobHost 0.0.0.0 --blobPort 10000 --location /data
+    ports:
+      - "10000:10000"
+    volumes:
+      - azurite_data:/data
+
   api:
     build:
       context: .
@@ -64,6 +74,7 @@ services:
       Outbox__PollingInterval: ${OUTBOX_POLLING_INTERVAL:-00:00:10}
       Outbox__MaxAttempts: ${OUTBOX_MAX_ATTEMPTS:-5}
       Outbox__BaseBackoff: ${OUTBOX_BASE_BACKOFF:-00:00:30}
+      BlobStorage__ConnectionString: "${BLOB_STORAGE_CONNECTION_STRING:-DefaultEndpointsProtocol=http;AccountName=devstoreaccount1;AccountKey=Eby8vdM02xNOcqFeqCnf2w==;BlobEndpoint=http://blob-storage:10000/devstoreaccount1;}"
       BucketSettings__BucketName: ${BUCKET_NAME:-}
       AWS__Region: ${AWS_REGION:-us-east-1}
       AWS__AccessKey: ${AWS_ACCESS_KEY:-}
@@ -78,6 +89,8 @@ services:
     depends_on:
       postgres:
         condition: service_healthy
+      blob-storage:
+        condition: service_started
 
   admin-panel:
     build:
@@ -93,3 +106,4 @@ services:
 volumes:
   postgres_data:
   ollama_data:
+  azurite_data:
