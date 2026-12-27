@@ -9,15 +9,11 @@ internal class MarkDownExtractor : IContentExtractor
 {
    public string Format => TextContentTypes.MD;
 
-    public string ExtractContent(string filePath)
+    public string ExtractContent(Stream contentStream)
     {
-        if (string.IsNullOrWhiteSpace(filePath))
-            throw new ArgumentException("File path cannot be null or empty.", nameof(filePath));
-
-        if (!File.Exists(filePath))
-            throw new FileNotFoundException($"Markdown file was not found: {filePath}", filePath);
-
-        var markdown = File.ReadAllText(filePath, Encoding.UTF8);
+         ArgumentNullException.ThrowIfNull(contentStream);
+         using var reader = new StreamReader(contentStream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, leaveOpen: true);
+         var markdown = reader.ReadToEnd();
 
         return Normalize(markdown);
     }

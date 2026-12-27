@@ -11,11 +11,10 @@ internal class PdfExtractor : IContentExtractor
 {
     public string Format => TextContentTypes.PDF;
 
-    public string ExtractContent(string tempPath)
+    public string ExtractContent(Stream contentStream)
     {
-        if (!File.Exists(tempPath))
-            throw new FileNotFoundException($"File with Path:{tempPath} does not exist in Temp localstorage folder", tempPath);
-        using var pdfDocument = PdfDocument.Open(tempPath);
+        ArgumentNullException.ThrowIfNull(contentStream);
+        using var pdfDocument = PdfDocument.Open(contentStream);
         var stringBuilder = new StringBuilder();
         var wordExtractor = NearestNeighbourWordExtractor.Instance;
         var pageSegmentor = DocstrumBoundingBoxes.Instance;

@@ -1,4 +1,5 @@
 using Amazon.S3;
+using Azure.Storage.Blobs;
 using CustomerSupportPlateform.Infrastructure.Auth;
 using CustomerSupportPlateform.Infrastructure.Ingestions;
 using CustomerSupportPlateform.Infrastructure.Ingestions.ContentExtractors;
@@ -24,7 +25,10 @@ public static class ServiceCollectionExtensions
         services.AddScoped<IApplicationDbContext>(serviceProvider =>
             serviceProvider.GetRequiredService<ApplicationDbContext>());
 
-        services.AddScoped<IBlobStorage, RailwayBucketStorage>();
+        var blobConnectionString = configuration["BlobStorage:ConnectionString"];
+        ArgumentException.ThrowIfNullOrWhiteSpace(blobConnectionString);
+        services.AddSingleton(new BlobServiceClient(blobConnectionString));
+        services.AddScoped<IBlobStorage, BlobStorage>();
         services.AddDefaultAWSOptions(configuration.GetAWSOptions());
         services.AddAWSService<IAmazonS3>();
         services.AddScoped<ILocalStorage, LocalStorage>();

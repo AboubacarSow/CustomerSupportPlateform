@@ -9,7 +9,7 @@ internal class RailwayBucketStorage : IBlobStorage
     private readonly string _bucketName;
     private readonly IAmazonS3 _s3Client;
     private readonly ILogger<RailwayBucketStorage> _logger;
-    private const string uploadFolder = "Knowledges";
+    private const string UploadFolder = "Knowledges";
 
     public RailwayBucketStorage(IAmazonS3 amazonS3,
         IConfiguration configuration,
@@ -26,7 +26,7 @@ internal class RailwayBucketStorage : IBlobStorage
             var deleteRequest = new DeleteObjectRequest
             {
                 BucketName = _bucketName,
-                Key = storageKey
+                Key = GetObjectKey(storageKey)
             };
             await _s3Client.DeleteObjectAsync(deleteRequest, cancellationToken);
         }
@@ -43,7 +43,7 @@ internal class RailwayBucketStorage : IBlobStorage
             var getRequest = new GetObjectRequest
             {
                 BucketName = _bucketName,
-                Key = storageKey
+                Key = GetObjectKey(storageKey)
             };
 
             var response = await _s3Client.GetObjectAsync(getRequest,cancellationToken);
@@ -57,11 +57,12 @@ internal class RailwayBucketStorage : IBlobStorage
        
     }
 
-    public async Task<(string,long,string)> UploadAsync(Stream stream, string fileName, string contentType, CancellationToken cancellationToken = default)
+    public async Task<Guid> UploadAsync(Stream stream, string contentType, CancellationToken cancellationToken = default)
     {
         try
         {
-            var key = $"{uploadFolder}/{fileName}";
+            var id = Guid.NewGuid();
+            var key = GetObjectKey(id.ToString("N"));
             var objectRequest = new PutObjectRequest
             {
                 BucketName = _bucketName,
@@ -70,17 +71,19 @@ internal class RailwayBucketStorage : IBlobStorage
                 Key = key
             };
 
-            var response = await _s3Client.PutObjectAsync(objectRequest, cancellationToken);
+            await _s3Client.PutObjectAsync(objectRequest, cancellationToken);
 
-            return (key, stream.Length,contentType);
+            return id;
         }
         catch (AmazonS3Exception ex)
         {
-            _logger.LogError(ex, "Error occurred while downloading object from S3");
+            _logger.LogError(ex, "Error occurred while uploading object to S3");
             throw;
         }
         
     }
+
+    private static string GetObjectKey(string storageKey) => $"{UploadFolder}/{storageKey}";
 }
 
 

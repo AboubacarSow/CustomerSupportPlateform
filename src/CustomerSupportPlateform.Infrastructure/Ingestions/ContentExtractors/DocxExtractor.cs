@@ -6,25 +6,14 @@ namespace CustomerSupportPlateform.Infrastructure.Ingestions.ContentExtractors;
 internal class DocxExtractor : IContentExtractor
 {
     public string Format => TextContentTypes.DOCX;
-    public string ExtractContent(string tempPath)
+    public string ExtractContent(Stream contentStream)
     {
-        //var stringBuilder = new StringBuilder();
-        if(!File.Exists(tempPath))
-            throw new FileNotFoundException($"File with Path:{tempPath} does not exist in Temp localstorage folder", tempPath);
-        using var wordProcessingDoc = WordprocessingDocument.Open(tempPath,false);
+        ArgumentNullException.ThrowIfNull(contentStream);
+        using var wordProcessingDoc = WordprocessingDocument.Open(contentStream, false);
        
         var body = wordProcessingDoc.MainDocumentPart?.Document!.Body;
 
-        //foreach (var paragraph in body!.Descendants<DocumentFormat.OpenXml.Wordprocessing.Paragraph>())
-        //{
-        //    foreach (var text in paragraph.Descendants<DocumentFormat.OpenXml.Wordprocessing.Text>())
-        //    {
-        //        stringBuilder.Append(text.Text);
-        //    }
-        //    stringBuilder.Append(' ');
-        //}
-        //return stringBuilder.ToString();
-
-        return body!.InnerText;
+        return body?.InnerText
+            ?? throw new InvalidDataException("The DOCX document does not contain a document body.");
     }
 }
